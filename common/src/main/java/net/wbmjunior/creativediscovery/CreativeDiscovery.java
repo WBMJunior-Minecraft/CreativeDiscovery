@@ -38,8 +38,9 @@ public final class CreativeDiscovery {
     }
 
     public static void onServerTick(MinecraftServer server) {
-        if (Discovery.enabled()) {
-            for (ServerPlayer player : server.getPlayerList().getPlayers()) Discovery.scan(player);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            Discovery.scan(player);
+            CreativeDamage.update(player);
         }
         if (server.getTickCount() % SAVE_INTERVAL_TICKS == 0) UnlockStore.saveIfDirty();
     }

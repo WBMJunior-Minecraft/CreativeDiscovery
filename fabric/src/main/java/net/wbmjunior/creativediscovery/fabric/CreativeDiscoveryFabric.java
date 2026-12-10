@@ -2,7 +2,6 @@ package net.wbmjunior.creativediscovery.fabric;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -35,9 +34,6 @@ public final class CreativeDiscoveryFabric implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(CreativeDiscovery::onServerStarted);
         ServerLifecycleEvents.SERVER_STOPPED.register(CreativeDiscovery::onServerStopped);
         ServerTickEvents.END_SERVER_TICK.register(CreativeDiscovery::onServerTick);
-        ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
-            if (entity instanceof ServerPlayer player) CreativeDiscovery.onPlayerDeath(player);
-        });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 CreativeDiscovery.onPlayerJoin(handler.player));
     }

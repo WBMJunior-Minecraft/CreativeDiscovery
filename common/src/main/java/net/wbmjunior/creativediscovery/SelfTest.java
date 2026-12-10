@@ -26,6 +26,11 @@ final class SelfTest {
         List<String> failures = new ArrayList<>();
         try {
             check(failures, "net.minecraft.server.network.ServerGamePacketListenerImpl", "checkDiscovered");
+            check(failures, "net.minecraft.world.entity.player.Player", "fallDamage");
+            check(failures, "net.minecraft.world.entity.EntitySelector", "hurtableCreative");
+            if (classExists("net.fabricmc.loader.api.FabricLoader")) {
+                check(failures, "net.minecraft.server.level.ServerPlayer", "beforeDeathDrops");
+            }
 
             UUID tester = new UUID(1L, 2L);
             String oak = "minecraft:oak_log";
@@ -52,6 +57,15 @@ final class SelfTest {
             CreativeDiscovery.LOG.error("CD SELFTEST FAILED: {}", failures);
         }
         server.halt(false);
+    }
+
+    private static boolean classExists(String name) {
+        try {
+            Class.forName(name);
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
     }
 
     private static void check(List<String> failures, String className, String handler) throws ClassNotFoundException {

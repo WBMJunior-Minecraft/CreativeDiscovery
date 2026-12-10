@@ -17,6 +17,18 @@ public final class DiscoveryConfig {
     /** Every player on the server shares one set of discoveries, for co-op runs. */
     public boolean sharedDiscoveries = false;
 
+    /**
+     * Creative players take damage, get hungry and are attacked by mobs, as in survival, so they can
+     * die. They keep flight and the creative inventory.
+     */
+    public boolean creativeTakesDamage = false;
+
+    /**
+     * Dying forgets every item the player was carrying, and those items are lost instead of dropped.
+     * With shared discoveries this takes the same items off everyone.
+     */
+    public boolean forgetCarriedOnDeath = false;
+
     /** How many random discoveries a player forgets each time they die. 0 turns this off. */
     public int forgetOnDeath = 0;
 

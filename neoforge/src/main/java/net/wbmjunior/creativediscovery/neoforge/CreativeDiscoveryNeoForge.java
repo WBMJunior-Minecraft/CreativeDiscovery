@@ -5,6 +5,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -46,7 +47,9 @@ public final class CreativeDiscoveryNeoForge {
                 CreativeDiscovery.onServerStopped(event.getServer()));
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) ->
                 CreativeDiscovery.onServerTick(event.getServer()));
-        NeoForge.EVENT_BUS.addListener((LivingDeathEvent event) -> {
+        // Lowest priority, and skipped if another mod cancels the death: this fires before the
+        // player's items drop, so forgotten items can be taken away before they hit the ground.
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (LivingDeathEvent event) -> {
             if (event.getEntity() instanceof ServerPlayer player) CreativeDiscovery.onPlayerDeath(player);
         });
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {

@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -112,23 +113,51 @@ public final class Discovery {
         }
     }
 
-    /** Forgets some random discoveries when a player dies, if the world's rules say so. */
+    /**
+     * Runs as a player dies, before their items drop. Depending on the world's rules it forgets every
+     * item they were carrying, then some random discoveries on top. Forgotten items are taken out of
+     * the inventory so they don't drop: picking them back up would unlock them again.
+     * Starting items are never forgotten.
+     */
     public static void onDeath(ServerPlayer player) {
-        int count = UnlockStore.config().forgetOnDeath;
-        if (!enabled() || count <= 0) return;
+        if (!enabled() || player.isSpectator()) return;
+        var config = UnlockStore.config();
         UUID key = key(player);
-        List<String> known = new ArrayList<>(UnlockStore.view(key));
-        Collections.shuffle(known, ThreadLocalRandom.current());
-        List<String> forgotten = List.copyOf(known.subList(0, Math.min(count, known.size())));
+        Set<String> keep = new HashSet<>(config.startingItems);
+        Set<String> forgotten = new LinkedHashSet<>();
+        if (config.forgetCarriedOnDeath) {
+            Inventory inventory = player.getInventory();
+            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                ItemStack stack = inventory.getItem(slot);
+                if (!stack.isEmpty()) forgotten.add(id(stack));
+            }
+            ItemStack carried = player.containerMenu.getCarried();
+            if (!carried.isEmpty()) forgotten.add(id(carried));
+        }
+        if (config.forgetOnDeath > 0) {
+            List<String> rest = new ArrayList<>(UnlockStore.view(key));
+            rest.removeAll(forgotten);
+            rest.removeAll(keep);
+            Collections.shuffle(rest, ThreadLocalRandom.current());
+            forgotten.addAll(rest.subList(0, Math.min(config.forgetOnDeath, rest.size())));
+        }
+        forgotten.removeAll(keep);
         if (forgotten.isEmpty()) return;
         forget(server(player), key, forgotten);
         List<Component> names = new ArrayList<>();
-        for (String id : forgotten) names.add(displayName(id));
-        Component message = Component.literal("You forgot " + names.size() + (names.size() == 1 ? " item: " : " items: "))
+        for (String id : forgotten) {
+            if (names.size() == MAX_NAMES_LISTED) break;
+            names.add(displayName(id));
+        }
+        var message = Component.literal("You forgot " + forgotten.size() + (forgotten.size() == 1 ? " item: " : " items: "))
                 .withStyle(ChatFormatting.RED)
                 .append(join(names));
+        int unnamed = forgotten.size() - names.size();
+        if (unnamed > 0) message.append(Component.literal(" and " + unnamed + " more").withStyle(ChatFormatting.GRAY));
         for (ServerPlayer affected : playersUsing(server(player), key)) affected.sendSystemMessage(message);
     }
+
+    private static final int MAX_NAMES_LISTED = 10;
 
     /**
      * Takes items off a discovery list. Copies the affected players still hold are removed too,
