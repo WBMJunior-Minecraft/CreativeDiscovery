@@ -1,0 +1,34 @@
+{
+    "schemaVersion": 1,
+    "id": "${mod_id}",
+    "version": "${version}",
+    "name": "${mod_name}",
+    "description": "${description}",
+    "authors": [
+        "${mod_author}"
+    ],
+    "contact": {
+        "homepage": "https://github.com/WBMJunior/CreativeDiscovery",
+        "sources": "https://github.com/WBMJunior/CreativeDiscovery",
+        "issues": "https://github.com/WBMJunior/CreativeDiscovery/issues"
+    },
+    "license": "${license}",
+    "environment": "*",
+    "entrypoints": {
+        "main": [
+            "net.wbmjunior.creativediscovery.fabric.CreativeDiscoveryFabric"
+        ],
+        "client": [
+            "net.wbmjunior.creativediscovery.fabric.CreativeDiscoveryFabricClient"
+        ]
+    },
+    "mixins": [
+        "${mod_id}.mixins.json"
+    ],
+    "depends": {
+        "fabricloader": ">=${fabric_loader_version}",
+        "fabric-api": "*",
+        "minecraft": "${fabric_minecraft_range}",
+        "java": ">=${java_version}"
+    }
+}

@@ -1,0 +1,31 @@
+package net.wbmjunior.creativediscovery.data;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Settings for one world, kept in world/creativediscovery/config.json so each challenge world
+ * can have its own rules. Edit the file and run /discovery reload, or restart the server.
+ */
+public final class DiscoveryConfig {
+    /** When false, the creative inventory works as in vanilla. */
+    public boolean enabled = true;
+
+    /** Shows "Discovered: Oak Log (12 of 1,500)" above the hotbar when a creative player finds something new. */
+    public boolean announceDiscoveries = true;
+
+    /** Every player on the server shares one set of discoveries, for co-op runs. */
+    public boolean sharedDiscoveries = false;
+
+    /** How many random discoveries a player forgets each time they die. 0 turns this off. */
+    public int forgetOnDeath = 0;
+
+    /** Item ids everyone starts with, for example "minecraft:dirt". */
+    public List<String> startingItems = new ArrayList<>();
+
+    public DiscoveryConfig sanitized() {
+        if (forgetOnDeath < 0) forgetOnDeath = 0;
+        if (startingItems == null) startingItems = new ArrayList<>();
+        return this;
+    }
+}
