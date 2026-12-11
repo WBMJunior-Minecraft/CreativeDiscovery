@@ -12,8 +12,8 @@ import java.util.UUID;
 
 /**
  * Used only by the build server: when CD_SELFTEST is set, the server checks that the creative-slot
- * hook landed and that discoveries save and load, logs the result and shuts down.
- * Normal servers never run it.
+ * hook landed and that discoveries save and load, then plays the challenge settings out with a test
+ * player (see {@link PlayTest}), logs the result and shuts down. Normal servers never run it.
  */
 final class SelfTest {
     private SelfTest() {}
@@ -22,8 +22,15 @@ final class SelfTest {
         return System.getenv("CD_SELFTEST") != null;
     }
 
+    /** Stop waiting after this long, so a stuck test fails instead of hanging the build. */
+    private static final int MAX_TICKS = 20 * 120;
+
+    private static List<String> failures;
+    private static PlayTest playTest;
+    private static int ticks;
+
     static void run(MinecraftServer server) {
-        List<String> failures = new ArrayList<>();
+        failures = new ArrayList<>();
         try {
             check(failures, "net.minecraft.server.network.ServerGamePacketListenerImpl", "checkDiscovered");
             check(failures, "net.minecraft.world.entity.player.Player", "fallDamage");
@@ -47,10 +54,29 @@ final class SelfTest {
             if (Discovery.totalItems() < 1000) failures.add("only " + Discovery.totalItems() + " items");
             UnlockStore.reset(tester);
             UnlockStore.save();
+            playTest = new PlayTest(server, failures);
         } catch (Throwable t) {
             CreativeDiscovery.LOG.error("Self-test error", t);
             failures.add(t.toString());
+            finish(server);
         }
+    }
+
+    /** Runs every server tick while the self-test is on. */
+    static void tick(MinecraftServer server) {
+        if (playTest == null) return;
+        playTest.tick();
+        if (playTest.finished()) {
+            playTest = null;
+            finish(server);
+        } else if (++ticks > MAX_TICKS) {
+            failures.add("play test took longer than " + MAX_TICKS + " ticks");
+            playTest = null;
+            finish(server);
+        }
+    }
+
+    private static void finish(MinecraftServer server) {
         if (failures.isEmpty()) {
             CreativeDiscovery.LOG.info("CD SELFTEST PASSED");
         } else {

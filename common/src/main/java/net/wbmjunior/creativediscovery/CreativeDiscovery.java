@@ -43,6 +43,7 @@ public final class CreativeDiscovery {
             CreativeDamage.update(player);
         }
         if (server.getTickCount() % SAVE_INTERVAL_TICKS == 0) UnlockStore.saveIfDirty();
+        if (SelfTest.enabled()) SelfTest.tick(server);
     }
 
     public static void onPlayerDeath(ServerPlayer player) {

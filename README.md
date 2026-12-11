@@ -63,8 +63,9 @@ found again.
 - An unlock covers the item, not its variants: finding one potion unlocks every potion, and one
   enchanted book unlocks every enchanted book.
 - The creative screen can still edit an unlocked item's data, as in vanilla.
-- With `creativeTakesDamage`, a few game checks still look at the game mode rather than at damage,
-  so some mobs and events may still treat you as a creative player.
+- With `creativeTakesDamage`, hostile mobs, neutral mobs you anger (wolves, endermen, zombified
+  piglins), iron golems and phantoms treat you as fair game. Mobs that only flee from or watch
+  players, like foxes, still behave as they do around a creative player.
 
 ## Building
 
@@ -75,7 +76,12 @@ Java 25. Build one Minecraft version at a time:
 ```
 
 The versions are in `versions/`. Jars land in `fabric/build/libs` and `neoforge/build/libs`.
-GitHub Actions builds all four versions on every push and starts a server on each loader.
+GitHub Actions builds all four versions on every push and starts a server on each loader. That
+server also runs a play test: a test player joins over an in-memory connection, and the server
+checks damage, hunger, falls, a zombie, a wolf and death with the challenge settings off and on,
+next to a survival player as the baseline. Run it yourself with `CD_SELFTEST=1 ./gradlew
+:fabric:runServer -Pmc=26.4` (or `:neoforge:runServer`); the log ends with `CD SELFTEST PASSED`
+or the steps that failed.
 
 ## License
 
