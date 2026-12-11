@@ -13,8 +13,8 @@ import net.wbmjunior.creativediscovery.data.UnlockStore;
  * sides read the same flag. Flight and instant building stay.
  *
  * A few game checks look at the game mode instead of the flag. The mixins cover the ones that
- * matter for staying alive: fall damage, the health bar, and mobs that only attack non-creative
- * players.
+ * matter for staying alive: fall damage, the health bar, mobs that drop or ignore a creative target,
+ * and neutral mobs that calm down when a creative player angered them.
  */
 public final class CreativeDamage {
     private CreativeDamage() {}
@@ -29,6 +29,14 @@ public final class CreativeDamage {
                 && player.isCreative()
                 && !player.isSpectator()
                 && !player.getAbilities().invulnerable;
+    }
+
+    /**
+     * For game checks that ask "is this player creative?" to leave them alone: answers as vanilla
+     * did, except that a creative player who can be hurt is fair game.
+     */
+    public static boolean notHurtableCreative(Player player, boolean isCreative) {
+        return isCreative && !isHurtableCreative(player);
     }
 
     /** Runs every tick for every player. Only touches creative players. */
