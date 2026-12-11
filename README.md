@@ -86,3 +86,9 @@ or the steps that failed.
 ## License
 
 Not chosen yet.
+
+---
+
+**I hope you enjoy filling your creative tab one discovery at a time. God bless, my friends!**
+
+**Jesus loves you and that matters, eternal life is no joke.**
