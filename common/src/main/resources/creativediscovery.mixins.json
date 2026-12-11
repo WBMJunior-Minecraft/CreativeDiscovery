@@ -1,0 +1,26 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.wbmjunior.creativediscovery.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "DefendVillageTargetGoalMixin",
+    "EntitySelectorMixin",
+    "MeleeAttackGoalMixin",
+    "MobMixin",
+    "NeutralMobMixin",
+    "PhantomSweepAttackGoalMixin",
+    "PlayerMixin",
+    "ServerGamePacketListenerImplMixin"
+  ],
+  "client": [
+    "client.CreativeModeInventoryScreenMixin",
+    "client.MultiPlayerGameModeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

@@ -1,0 +1,421 @@
+package net.wbmjunior.creativediscovery;
+
+import com.mojang.authlib.GameProfile;
+import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.wbmjunior.creativediscovery.data.DiscoveryConfig;
+import net.wbmjunior.creativediscovery.data.UnlockStore;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+
+/**
+ * Plays the challenge settings out on a real server with a test player, the way the build server
+ * runs it: the player joins over an in-memory connection, gets hurt, falls, is chased by a zombie and a wolf,
+ * gets hungry and dies, and each step checks what the game did. Runs only with CD_SELFTEST set.
+ *
+ * Each step runs once, then the test waits until its check passes or its time runs out.
+ */
+final class PlayTest {
+    private static final String DIRT = "minecraft:dirt";
+    private static final String OAK = "minecraft:oak_log";
+    private static final String DIAMOND = "minecraft:diamond";
+    private static final String EMERALD = "minecraft:emerald";
+
+    private record Step(String name, Runnable start, BooleanSupplier done, int maxTicks) {}
+
+    private final MinecraftServer server;
+    private final List<String> failures;
+    private final List<Step> steps = new ArrayList<>();
+    private final ServerLevel level;
+    private final BlockPos floor;
+    private DiscoveryConfig savedConfig;
+    private ServerPlayer player;
+    private Mob mob;
+    private UUID key;
+    private float survivalFallDamage;
+    private int index = -1;
+    private int ticksInStep;
+    private boolean finished;
+
+    PlayTest(MinecraftServer server, List<String> failures) {
+        this.server = server;
+        this.failures = failures;
+        this.level = server.overworld();
+        this.floor = new BlockPos(0, 200, 0);
+        buildSteps();
+    }
+
+    boolean finished() {
+        return finished;
+    }
+
+    /** Called once per server tick. */
+    void tick() {
+        if (finished) return;
+        if (player != null && !player.isRemoved()) player.doTick();
+        try {
+            if (index >= 0) {
+                Step step = steps.get(index);
+                ticksInStep++;
+                if (!step.done().getAsBoolean()) {
+                    if (ticksInStep < step.maxTicks()) return;
+                    failures.add(step.name() + " (gave up after " + step.maxTicks() + " ticks)");
+                    CreativeDiscovery.LOG.error("Play test failed: {}. {}", step.name(), describe());
+                } else {
+                    CreativeDiscovery.LOG.info("Play test passed: {} ({} ticks)", step.name(), ticksInStep);
+                }
+            }
+            index++;
+            if (index >= steps.size()) {
+                finish();
+                return;
+            }
+            ticksInStep = 0;
+            steps.get(index).start().run();
+        } catch (Throwable t) {
+            CreativeDiscovery.LOG.error("Play test error", t);
+            failures.add((index >= 0 && index < steps.size() ? steps.get(index).name() + ": " : "") + t);
+            finish();
+        }
+    }
+
+    /** What the test player and the mob look like right now, for the log when a step fails. */
+    private String describe() {
+        if (player == null) return "no test player";
+        StringBuilder out = new StringBuilder();
+        out.append("player health=").append(player.getHealth())
+                .append(" food=").append(player.getFoodData().getFoodLevel())
+                .append(" fallDistance=").append(player.fallDistance)
+                .append(" pos=").append(player.position())
+                .append(" creative=").append(player.isCreative())
+                .append(" invulnerable=").append(player.getAbilities().invulnerable)
+                .append(" mayfly=").append(player.getAbilities().mayfly)
+                .append(" flying=").append(player.getAbilities().flying)
+                .append(" clientLoaded=").append(player.connection.hasClientLoaded())
+                .append(" seenAsEnemy=").append(player.canBeSeenAsEnemy());
+        if (mob != null) {
+            out.append("; mob=").append(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()))
+                    .append(" pos=").append(mob.position())
+                    .append(" sees player=").append(mob.getSensing().hasLineOfSight(player))
+                    .append(" can attack=").append(mob.canAttack(player))
+                    .append(" difficulty=").append(level.getDifficulty())
+                    .append(" alive=").append(mob.isAlive())
+                    .append(" ticks=").append(mob.tickCount)
+                    .append(" target=").append(mob.getTargetUnchecked())
+                    .append(" valid target=").append(mob.getTarget());
+        }
+        return out.toString();
+    }
+
+    private void finish() {
+        finished = true;
+        try {
+            removeMob();
+            if (player != null) server.getPlayerList().remove(player);
+        } catch (Throwable t) {
+            CreativeDiscovery.LOG.warn("Play test clean-up", t);
+        }
+        if (savedConfig != null) restoreConfig();
+    }
+
+    private void step(String name, Runnable start, BooleanSupplier done, int maxTicks) {
+        steps.add(new Step(name, start, done, maxTicks));
+    }
+
+    /** A step whose check is immediate: it passes or fails right after it runs. */
+    private void check(String name, Runnable start, BooleanSupplier done) {
+        step(name, start, done, 1);
+    }
+
+    private void buildSteps() {
+        // Setup: a stone room high above spawn, so nothing else wanders in.
+        step("test room and player", () -> {
+            savedConfig = copy(UnlockStore.config());
+            DiscoveryConfig config = UnlockStore.config();
+            config.enabled = true;
+            config.sharedDiscoveries = false;
+            config.creativeTakesDamage = false;
+            config.forgetCarriedOnDeath = false;
+            config.forgetOnDeath = 0;
+            config.startingItems = new ArrayList<>(List.of(DIRT));
+            server.setDifficulty(Difficulty.NORMAL, true);
+            level.getChunk(floor);
+            for (int x = -5; x <= 5; x++) {
+                for (int z = -5; z <= 5; z++) {
+                    level.setBlockAndUpdate(floor.offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                    level.setBlockAndUpdate(floor.offset(x, 4, z), Blocks.STONE.defaultBlockState());
+                    for (int y = 0; y < 4; y++) {
+                        boolean wall = Math.abs(x) == 5 || Math.abs(z) == 5;
+                        level.setBlockAndUpdate(floor.offset(x, y, z),
+                                (wall ? Blocks.STONE : Blocks.AIR).defaultBlockState());
+                    }
+                }
+            }
+            player = joinTestPlayer();
+            key = Discovery.key(player);
+            player.setGameMode(GameType.CREATIVE);
+            player.teleportTo(level, floor.getX() + 0.5, floor.getY(), floor.getZ() + 0.5, java.util.Set.of(), 0, 0, false);
+            player.getAbilities().flying = false;
+            player.onUpdateAbilities();
+        }, () -> player.isCreative() && level.isPositionEntityTicking(floor) && player.connection.hasClientLoaded(), 400);
+
+        // Survival baseline: what the same fall and mobs do to a survival player.
+        step("survival: a 12-block fall hurts", () -> {
+            player.setGameMode(GameType.SURVIVAL);
+            heal();
+            fall(12);
+        }, () -> {
+            survivalFallDamage = player.getMaxHealth() - player.getHealth();
+            return survivalFallDamage > 0;
+        }, 2);
+        step("survival: a zombie targets the player", () -> {
+            heal();
+            spawnMob("minecraft:zombie");
+        }, () -> mob.getTarget() == player, 200);
+        step("survival: the zombie hurts the player", () -> {}, () -> player.getHealth() < player.getMaxHealth(), 200);
+        wolfSteps("survival: a wolf the player hits bites back", () -> {},
+                () -> player.getHealth() < player.getMaxHealth(), 200);
+        step("back to creative", () -> {
+            removeMob();
+            heal();
+            player.setGameMode(GameType.CREATIVE);
+            player.getAbilities().flying = false;
+            player.onUpdateAbilities();
+        }, () -> player.isCreative(), 2);
+
+        // Rule off: creative is as safe as vanilla.
+        step("rule off: creative player is invulnerable", () -> {}, () -> player.getAbilities().invulnerable, 5);
+        check("rule off: damage does nothing", () -> {
+            heal();
+            player.hurtServer(level, level.damageSources().generic(), 5);
+        }, () -> player.getHealth() == player.getMaxHealth());
+        step("rule off: hunger does nothing", () -> {
+            feed();
+            player.causeFoodExhaustion(40);
+        }, () -> ticksInStep >= 20 && player.getFoodData().getSaturationLevel() == 5.0F
+                && player.getFoodData().getFoodLevel() == 20, 21);
+        step("rule off: a fall does nothing", () -> {
+            heal();
+            fall(12);
+        }, () -> player.getHealth() == player.getMaxHealth(), 2);
+        step("rule off: a zombie leaves the player alone", () -> {
+            heal();
+            spawnMob("minecraft:zombie");
+        }, () -> ticksInStep >= 100 && mob.getTarget() == null && player.getHealth() == player.getMaxHealth(), 101);
+
+        // Rule on.
+        step("rule on: creative player can be hurt", () -> {
+            removeMob();
+            UnlockStore.config().creativeTakesDamage = true;
+        }, () -> !player.getAbilities().invulnerable, 5);
+        check("rule on: flight and instant building stay", () -> {},
+                () -> player.getAbilities().mayfly && player.getAbilities().instabuild && player.isCreative());
+        check("rule on: damage hurts", () -> {
+            heal();
+            player.hurtServer(level, level.damageSources().generic(), 5);
+        }, () -> player.getHealth() == player.getMaxHealth() - 5);
+        step("rule on: hunger drains food", () -> {
+            feed();
+            player.causeFoodExhaustion(40);
+        }, () -> player.getFoodData().getFoodLevel() < 20, 40);
+        waitOutHurtCooldown();
+        step("rule on: falling while flying does nothing", () -> {
+            heal();
+            player.getAbilities().flying = true;
+            fall(12);
+        }, () -> player.getHealth() == player.getMaxHealth(), 2);
+        step("rule on: a 12-block fall hurts as much as in survival", () -> {
+            heal();
+            player.getAbilities().flying = false;
+            fall(12);
+        }, () -> player.getMaxHealth() - player.getHealth() == survivalFallDamage, 2);
+        step("rule on: a zombie targets the player", () -> {
+            heal();
+            spawnMob("minecraft:zombie");
+        }, () -> mob.getTarget() == player, 200);
+        step("rule on: the zombie hurts the player", () -> {}, () -> player.getHealth() < player.getMaxHealth(), 200);
+        wolfSteps("rule off: a wolf the player hits leaves them alone",
+                () -> UnlockStore.config().creativeTakesDamage = false,
+                () -> ticksInStep >= 100 && player.getHealth() == player.getMaxHealth(), 101);
+        wolfSteps("rule on: a wolf the player hits bites back",
+                () -> UnlockStore.config().creativeTakesDamage = true,
+                () -> player.getHealth() < player.getMaxHealth(), 200);
+
+        // Death.
+        step("pick up three items", () -> {
+            removeMob();
+            heal();
+            UnlockStore.config().forgetCarriedOnDeath = true;
+            player.getInventory().setItem(0, stack(DIRT));
+            player.getInventory().setItem(1, stack(OAK));
+            player.getInventory().setItem(2, stack(DIAMOND));
+        }, () -> UnlockStore.has(key, DIRT) && UnlockStore.has(key, OAK) && UnlockStore.has(key, DIAMOND), 5);
+        check("an item found but not carried", () -> UnlockStore.add(key, EMERALD), () -> UnlockStore.has(key, EMERALD));
+        check("rule on: ordinary damage kills a creative player", () -> {
+                player.hurtServer(level, level.damageSources().generic(), 1000);
+        }, () -> player.isDeadOrDying());
+        check("death forgets the carried items", () -> {},
+                () -> !UnlockStore.has(key, OAK) && !UnlockStore.has(key, DIAMOND));
+        check("death keeps starting items and items not carried", () -> {},
+                () -> UnlockStore.has(key, DIRT) && UnlockStore.has(key, EMERALD));
+        step("forgotten items don't drop, starting items do", () -> {},
+                () -> dropped(DIRT) && !dropped(OAK) && !dropped(DIAMOND), 5);
+    }
+
+    /**
+     * Spawns a wolf and lets it settle for a few ticks before the player hits it: a mob that is
+     * hurt on the tick it appears doesn't register who hit it.
+     */
+    private void wolfSteps(String name, Runnable setup, BooleanSupplier done, int maxTicks) {
+        step(name + " (setup)", () -> {
+            setup.run();
+            heal();
+            spawnMob("minecraft:wolf");
+        }, () -> ticksInStep >= 5, 6);
+        step(name, this::provoke, done, maxTicks);
+    }
+
+    /**
+     * After a hit, a player only takes the part of the next hit that is bigger, for 10 ticks. Steps
+     * that compare damage wait it out so the numbers are whole.
+     */
+    private void waitOutHurtCooldown() {
+        step("wait out the last hit's cooldown", () -> {}, () -> ticksInStep >= 20, 21);
+    }
+
+    private ServerPlayer joinTestPlayer() {
+        GameProfile profile = new GameProfile(new UUID(0xCD5E1F7E57L, System.nanoTime()), "cd-test-player");
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer joined = new ServerPlayer(server, level, cookie.gameProfile(), cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        server.getPlayerList().placeNewPlayer(connection, joined, cookie);
+        return joined;
+    }
+
+    private void heal() {
+        player.setHealth(player.getMaxHealth());
+        player.hurtTime = 0;
+    }
+
+    private void feed() {
+        player.getFoodData().setFoodLevel(20);
+        player.getFoodData().setSaturation(5.0F);
+    }
+
+    /**
+     * Drops the player from a height the way the server sees a fall: the player's game reports
+     * each move, and the server adds up the distance and checks for damage on landing.
+     */
+    private void fall(int blocks) {
+        player.resetFallDistance();
+        Vec3 start = Vec3.atBottomCenterOf(floor).add(0, blocks, 0);
+        player.setPos(start);
+        double step = 0.5;
+        for (double dropped = step; dropped <= blocks; dropped += step) {
+            boolean landed = dropped >= blocks;
+            player.setPos(start.subtract(0, dropped, 0));
+            reportMove(-step, landed);
+        }
+    }
+
+    /**
+     * The call the server makes for each move the player's game reports. 26.4 renamed it, so it
+     * is looked up by name; test code only.
+     */
+    private void reportMove(double dy, boolean onGround) {
+        try {
+            try {
+                Method move = net.minecraft.world.entity.Entity.class.getMethod(
+                        "updateFallDistanceAndCheckFallDamageForClientControlledEntity", Vec3.class, boolean.class);
+                move.invoke(player, new Vec3(0, dy, 0), onGround);
+            } catch (NoSuchMethodException renamed) {
+                Method move = ServerPlayer.class.getMethod(
+                        "doCheckFallDamage", double.class, double.class, double.class, boolean.class);
+                move.invoke(player, 0.0, dy, 0.0, onGround);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("can't report a move", e);
+        }
+    }
+
+    /** Puts a mob three blocks from the player, after taking away the last one. */
+    private void spawnMob(String id) {
+        removeMob();
+        // Looked up by id: the class holding the entity type constants moves between versions.
+        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(id));
+        if (!(type.create(level, EntitySpawnReason.COMMAND) instanceof Mob created)) {
+            throw new IllegalStateException("could not make " + id);
+        }
+        mob = created;
+        mob.snapTo(floor.getX() + 3.5, floor.getY(), floor.getZ() + 0.5, 90, 0);
+        mob.setPersistenceRequired();
+        level.addFreshEntity(mob);
+    }
+
+    private void removeMob() {
+        if (mob != null) mob.discard();
+        mob = null;
+    }
+
+    /** The player punches the mob once, as a neutral mob's reason to fight back. */
+    private void provoke() {
+        mob.hurtServer(level, level.damageSources().playerAttack(player), 1);
+    }
+
+    private boolean dropped(String id) {
+        Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(id));
+        return !level.getEntitiesOfClass(ItemEntity.class, new AABB(floor).inflate(8),
+                entity -> entity.getItem().is(item)).isEmpty();
+    }
+
+    private static ItemStack stack(String id) {
+        return new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(id)));
+    }
+
+    private static DiscoveryConfig copy(DiscoveryConfig from) {
+        DiscoveryConfig to = new DiscoveryConfig();
+        to.enabled = from.enabled;
+        to.announceDiscoveries = from.announceDiscoveries;
+        to.sharedDiscoveries = from.sharedDiscoveries;
+        to.creativeTakesDamage = from.creativeTakesDamage;
+        to.forgetCarriedOnDeath = from.forgetCarriedOnDeath;
+        to.forgetOnDeath = from.forgetOnDeath;
+        to.startingItems = new ArrayList<>(from.startingItems);
+        return to;
+    }
+
+    private void restoreConfig() {
+        DiscoveryConfig config = UnlockStore.config();
+        config.enabled = savedConfig.enabled;
+        config.announceDiscoveries = savedConfig.announceDiscoveries;
+        config.sharedDiscoveries = savedConfig.sharedDiscoveries;
+        config.creativeTakesDamage = savedConfig.creativeTakesDamage;
+        config.forgetCarriedOnDeath = savedConfig.forgetCarriedOnDeath;
+        config.forgetOnDeath = savedConfig.forgetOnDeath;
+        config.startingItems = savedConfig.startingItems;
+    }
+}
