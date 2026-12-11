@@ -85,7 +85,11 @@ or the steps that failed.
 
 ## License
 
-Not chosen yet.
+LGPL-3.0-only. See [COPYING.LESSER](COPYING.LESSER) and [COPYING](COPYING). You can use Creative
+Discovery in any modpack, and fork it, as long as changes to Creative Discovery itself stay open
+source under the same license.
+
+By Wesley and Claude.
 
 ---
 

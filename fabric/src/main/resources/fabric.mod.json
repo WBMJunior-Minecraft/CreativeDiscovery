@@ -5,12 +5,13 @@
     "name": "${mod_name}",
     "description": "${description}",
     "authors": [
-        "${mod_author}"
+        "${mod_author}",
+        "${mod_coauthor}"
     ],
     "contact": {
-        "homepage": "https://github.com/WBMJunior/CreativeDiscovery",
-        "sources": "https://github.com/WBMJunior/CreativeDiscovery",
-        "issues": "https://github.com/WBMJunior/CreativeDiscovery/issues"
+        "homepage": "https://github.com/WBMJunior-Minecraft/CreativeDiscovery",
+        "sources": "https://github.com/WBMJunior-Minecraft/CreativeDiscovery",
+        "issues": "https://github.com/WBMJunior-Minecraft/CreativeDiscovery/issues"
     },
     "license": "${license}",
     "environment": "*",
