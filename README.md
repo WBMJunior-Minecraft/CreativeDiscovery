@@ -89,6 +89,4 @@ Not chosen yet.
 
 ---
 
-**I hope you enjoy filling your creative tab one discovery at a time. God bless, my friends!**
-
-**Jesus loves you and that matters, eternal life is no joke.**
+**Nothing in this world is permanent, but truths like math clearly are. I hope you see the order of our universe and realize its creator is intentional. He desires a relationship with you. Jesus loves you, died for you, and lives again that you can live again free from the chains of evil. He has transformed my life, I pray He transforms yours. God bless!**
